@@ -92,7 +92,7 @@
         android:textSize="14.5sp"
         android:textStyle="bold" />
 
-    <!-- 次要操作行：稍后 / 忽略此版 / 浏览器下载 -->
+    <!-- 次要操作行：稍后 / 忽略此版 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -133,25 +133,5 @@
             android:textColor="@color/text_muted"
             android:textSize="12.5sp" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingTop="8dp"
-            android:paddingBottom="4dp"
-            android:text="·"
-            android:textColor="@color/dot_off"
-            android:textSize="12.5sp" />
-
-        <TextView
-            android:id="@+id/btnUpdateBrowser"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingStart="12dp"
-            android:paddingTop="8dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="4dp"
-            android:text="@string/update_btn_browser"
-            android:textColor="@color/blue"
-            android:textSize="12.5sp" />
     </LinearLayout>
 </LinearLayout>

@@ -23,7 +23,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.SpannableString;
@@ -74,6 +73,7 @@ import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import androidx.core.os.LocaleListCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -97,7 +97,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -125,6 +124,7 @@ public class MainActivity extends AppCompatActivity {
     private ImageButton btnThemeToggle;
     private ImageButton btnFullscreen;
     private ImageButton btnRailAdd;
+    private TextView btnLanguageToggle;
     private ImageButton btnDrawerThemeToggle;
     private ImageButton btnCollapse;
     private LinearLayout railAvatars;
@@ -181,21 +181,16 @@ public class MainActivity extends AppCompatActivity {
     private TextView updateVersionSub;
     private TextView btnCheckUpdate;
     private ActivityResultLauncher<Uri> pickDownloadDirLauncher;
-    private ActivityResultLauncher<Intent> installPermissionLauncher;
 
-    private static final String UPDATE_DOWNLOAD_TOKEN = "__app_update__";
     /** 闲置 30 秒自动回收下载工作线程，不下载时零后台线程常驻 */
     private final ExecutorService downloadExecutor = new ThreadPoolExecutor(
             0, 1, 30L, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
     private final Map<String, WebDownloadSession> activeWebDownloads = new ConcurrentHashMap<>();
     private String bannerDownloadToken;
-    private boolean bannerShowsApkReady;
     private MediaDownloadHelper.SavedMedia lastSavedMedia;
     private AppUpdateHelper.ReleaseInfo availableUpdate;
     private boolean checkingUpdate;
     private Dialog activeUpdateDialog;
-    private File pendingInstallApk;
-    private AtomicBoolean activeUpdateCancelFlag;
     private final Runnable hideDownloadBannerRunnable = this::hideDownloadBannerAnimated;
 
     /** 每个账号一个独立 WebView（Profile 只能在 WebView 初始化前设置一次）；按设备内存动态设定常驻上限 */
@@ -286,6 +281,7 @@ public class MainActivity extends AppCompatActivity {
         btnThemeToggle = findViewById(R.id.btnThemeToggle);
         btnFullscreen = findViewById(R.id.btnFullscreen);
         btnRailAdd = findViewById(R.id.btnRailAdd);
+        btnLanguageToggle = findViewById(R.id.btnLanguageToggle);
         btnDrawerThemeToggle = findViewById(R.id.btnDrawerThemeToggle);
         btnCollapse = findViewById(R.id.btnCollapse);
         railAvatars = findViewById(R.id.railAvatars);
@@ -341,41 +337,26 @@ public class MainActivity extends AppCompatActivity {
         if (downloadBanner != null) {
             downloadBanner.setOnClickListener(v -> {
                 if (bannerDownloadToken != null) return;
-                if (bannerShowsApkReady && pendingInstallApk != null && pendingInstallApk.exists()) {
-                    requestInstallApk(pendingInstallApk);
-                } else {
-                    openLastDownloadedMedia();
-                }
+                openLastDownloadedMedia();
             });
         }
         if (btnOpenDownload != null) {
             btnOpenDownload.setOnClickListener(v -> {
                 if (bannerDownloadToken != null) {
                     cancelActiveDownload(bannerDownloadToken);
-                } else if (bannerShowsApkReady && pendingInstallApk != null && pendingInstallApk.exists()) {
-                    requestInstallApk(pendingInstallApk);
                 } else {
                     openLastDownloadedMedia();
                 }
             });
         }
-        // 启动时异步清理过期拍照缓存与旧版安装包，避免缓存目录膨胀
+        // 启动时异步清理过期拍照缓存
         downloadExecutor.execute(() -> {
             long now = System.currentTimeMillis();
             ResourcePolicy.cleanupStaleCacheFiles(
                     new File(getCacheDir(), "captures"), now, ResourcePolicy.CAPTURE_CACHE_MAX_AGE_MS);
-            ResourcePolicy.cleanupStaleCacheFiles(
-                    new File(getCacheDir(), "updates"), now, 0L);
         });
         pickDownloadDirLauncher = registerForActivityResult(
                 new ActivityResultContracts.OpenDocumentTree(), this::onDownloadDirPicked);
-        installPermissionLauncher = registerForActivityResult(
-                new ActivityResultContracts.StartActivityForResult(), result -> {
-                    File apk = pendingInstallApk;
-                    if (apk != null && apk.exists() && getPackageManager().canRequestPackageInstalls()) {
-                        launchApkInstaller(apk);
-                    }
-                });
         if (btnPickDownloadDir != null) {
             btnPickDownloadDir.setOnClickListener(v -> openDownloadDirPicker());
         }
@@ -404,6 +385,7 @@ public class MainActivity extends AppCompatActivity {
         btnRailExpand.setOnClickListener(v -> drawerLayout.openDrawer(drawerContent));
         btnCollapse.setOnClickListener(v -> drawerLayout.closeDrawer(drawerContent));
         btnThemeToggle.setOnClickListener(v -> setDarkTheme(!darkTheme, true));
+        btnLanguageToggle.setOnClickListener(v -> toggleLanguage());
         btnDrawerThemeToggle.setOnClickListener(v -> setDarkTheme(!darkTheme, true));
         btnRailAdd.setOnClickListener(v -> addAccount());
         btnAddAccount.setOnClickListener(v -> addAccount());
@@ -552,8 +534,7 @@ public class MainActivity extends AppCompatActivity {
         if (launchIntent != null && launchIntent.getBooleanExtra("preview_update_dialog", false)) {
             AppUpdateHelper.ReleaseInfo sample = new AppUpdateHelper.ReleaseInfo(
                     "v1.4", "1.4", "Muse Launcher v1.4",
-                    "• 新增：应用内一键检查更新与代理下载安装\n• 新增：可配置自定义下载目录与悬浮实时进度卡\n• 新增：长按图片保存、顶部渐变加载条与视频真全屏\n• 优化：后台延迟回收与 R8 精简（安装包缩至 1.4 MB）",
-                    AppUpdateHelper.RELEASES_WEB_URL, "muse-launcher-v1.4.apk", 1450000L,
+                    getString(R.string.update_notes_preview),
                     AppUpdateHelper.RELEASES_WEB_URL);
             availableUpdate = sample;
             refreshUpdateCardUi();
@@ -613,6 +594,15 @@ public class MainActivity extends AppCompatActivity {
             sb.append(eq > 0 ? c.substring(0, eq) : c).append(' ');
         }
         return sb.append(']').toString();
+    }
+
+    private void toggleLanguage() {
+        if (!activeWebDownloads.isEmpty() || hasActiveAudioRecording()) {
+            toast(getString(R.string.toast_language_busy));
+            return;
+        }
+        AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(
+                getString(R.string.language_switch_target)));
     }
 
     // ---------- 日夜模式切换（侧栏 + Muse 网页同步） ----------
@@ -712,6 +702,10 @@ public class MainActivity extends AppCompatActivity {
         if (btnRailAdd != null) {
             btnRailAdd.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_rail_add));
             btnRailAdd.setImageTintList(blueTint);
+        }
+        if (btnLanguageToggle != null) {
+            btnLanguageToggle.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_rail_btn));
+            btnLanguageToggle.setTextColor(iconPrimary);
         }
         if (btnDrawerThemeToggle != null) {
             btnDrawerThemeToggle.setImageResource(toggleIcon);
@@ -1166,7 +1160,8 @@ public class MainActivity extends AppCompatActivity {
             WebViewCompat.setProfile(wv, profileName(a.id));
         } catch (Exception e) {
             wv.destroy();
-            toast("创建隔离环境失败：" + e.getMessage());
+            Log.w("MuseWebview", "Unable to create account profile", e);
+            toast(getString(R.string.toast_profile_failed));
             return null;
         }
 
@@ -1668,10 +1663,6 @@ public class MainActivity extends AppCompatActivity {
             }
             activeUpdateDialog = null;
         }
-        if (activeUpdateCancelFlag != null) {
-            activeUpdateCancelFlag.set(true);
-            activeUpdateCancelFlag = null;
-        }
         mainHandler.removeCallbacksAndMessages(null);
         if (webContainer != null) webContainer.removeCallbacks(hideSplashRunnable);
         probeQueue = null;
@@ -1735,7 +1726,7 @@ public class MainActivity extends AppCompatActivity {
         store.setDownloadTreeUri(next);
         refreshDownloadDirUi();
         toast(getString(R.string.toast_download_dir_set,
-                MediaDownloadHelper.formatTreeUriDisplay(next)));
+                MediaDownloadHelper.formatTreeUriDisplay(this, next)));
     }
 
     private void resetDownloadDir() {
@@ -1759,7 +1750,7 @@ public class MainActivity extends AppCompatActivity {
         String custom = store.getDownloadTreeUri();
         boolean hasCustom = custom != null && !custom.isEmpty();
         downloadDirPath.setText(hasCustom
-                ? MediaDownloadHelper.formatTreeUriDisplay(custom)
+                ? MediaDownloadHelper.formatTreeUriDisplay(this, custom)
                 : getString(R.string.drawer_download_dir_default));
         if (btnResetDownloadDir != null) {
             btnResetDownloadDir.setVisibility(hasCustom ? View.VISIBLE : View.GONE);
@@ -1883,19 +1874,6 @@ public class MainActivity extends AppCompatActivity {
 
     private void cancelActiveDownload(String token) {
         if (token == null) return;
-        if (UPDATE_DOWNLOAD_TOKEN.equals(token)) {
-            if (activeUpdateCancelFlag != null) {
-                activeUpdateCancelFlag.set(true);
-                activeUpdateCancelFlag = null;
-            }
-            if (token.equals(bannerDownloadToken)) {
-                bannerDownloadToken = null;
-                bannerShowsApkReady = false;
-                hideDownloadBannerAnimated();
-            }
-            toast(getString(R.string.toast_download_cancelled));
-            return;
-        }
         WebDownloadSession session = activeWebDownloads.remove(token);
         if (session != null) {
             session.cancelled = true;
@@ -1908,7 +1886,6 @@ public class MainActivity extends AppCompatActivity {
         }
         if (token.equals(bannerDownloadToken)) {
             bannerDownloadToken = null;
-            bannerShowsApkReady = false;
             hideDownloadBannerAnimated();
         }
         toast(getString(R.string.toast_download_cancelled));
@@ -2141,7 +2118,6 @@ public class MainActivity extends AppCompatActivity {
         if (isFinishing() || isDestroyed() || downloadBanner == null) return;
         mainHandler.removeCallbacks(hideDownloadBannerRunnable);
         bannerDownloadToken = token;
-        bannerShowsApkReady = false;
         Context tc = themedContext();
         int blue = ContextCompat.getColor(tc, R.color.blue);
         int btnGrayText = ContextCompat.getColor(tc, R.color.btn_gray_text);
@@ -2192,7 +2168,6 @@ public class MainActivity extends AppCompatActivity {
     private void showDownloadSavedBanner(MediaDownloadHelper.SavedMedia saved) {
         if (isFinishing() || isDestroyed() || saved == null) return;
         bannerDownloadToken = null;
-        bannerShowsApkReady = false;
         lastSavedMedia = saved;
         Context tc = themedContext();
         String title;
@@ -2667,16 +2642,9 @@ public class MainActivity extends AppCompatActivity {
         TextView btnNow = content.findViewById(R.id.btnUpdateNow);
         TextView btnLater = content.findViewById(R.id.btnUpdateLater);
         TextView btnSkip = content.findViewById(R.id.btnUpdateSkip);
-        TextView btnBrowser = content.findViewById(R.id.btnUpdateBrowser);
 
-        if (info.apkSizeBytes > 0) {
-            verBadge.setText(getString(R.string.update_dialog_version_size_fmt,
-                    BuildConfig.VERSION_NAME, info.versionName,
-                    MediaDownloadHelper.formatBytes(info.apkSizeBytes)));
-        } else {
-            verBadge.setText(getString(R.string.update_dialog_version_fmt,
-                    BuildConfig.VERSION_NAME, info.versionName));
-        }
+        verBadge.setText(getString(R.string.update_dialog_version_fmt,
+                BuildConfig.VERSION_NAME, info.versionName));
         String notes = (info.notes != null && !info.notes.isEmpty())
                 ? info.notes : getString(R.string.update_notes_default);
         notesView.setText(notes);
@@ -2700,16 +2668,12 @@ public class MainActivity extends AppCompatActivity {
             if (drawerLayout != null && drawerLayout.isDrawerOpen(drawerContent)) {
                 drawerLayout.closeDrawer(drawerContent);
             }
-            startApkUpdateDownload(info);
+            openExternalUrl(info.htmlUrl);
         });
         btnLater.setOnClickListener(v -> dialog.dismiss());
         btnSkip.setOnClickListener(v -> {
             if (store != null) store.setSkippedUpdateTag(info.tagName);
             dialog.dismiss();
-        });
-        btnBrowser.setOnClickListener(v -> {
-            dialog.dismiss();
-            openExternalUrl(info.htmlUrl);
         });
         dialog.setOnDismissListener(d -> {
             if (activeUpdateDialog == dialog) activeUpdateDialog = null;
@@ -2728,137 +2692,6 @@ public class MainActivity extends AppCompatActivity {
         }
         activeUpdateDialog = dialog;
         dialog.show();
-    }
-
-    private void startApkUpdateDownload(AppUpdateHelper.ReleaseInfo info) {
-        if (info == null) return;
-        if (info.apkUrl == null || info.apkUrl.isEmpty()) {
-            toast(getString(R.string.toast_update_no_apk));
-            openExternalUrl(info.htmlUrl);
-            return;
-        }
-        if (activeUpdateCancelFlag != null) {
-            activeUpdateCancelFlag.set(true);
-        }
-        final AtomicBoolean cancelFlag = new AtomicBoolean(false);
-        activeUpdateCancelFlag = cancelFlag;
-        final String fileName = (info.apkName != null && !info.apkName.isEmpty())
-                ? info.apkName : ("muse-launcher-" + info.tagName + ".apk");
-        final File destFile = new File(new File(getCacheDir(), "updates"), fileName);
-        final String proxy = currentAccountProxy();
-        final long[] lastUiAt = {0L};
-
-        showDownloadProgressBanner(UPDATE_DOWNLOAD_TOKEN, fileName, 0L, info.apkSizeBytes);
-        downloadExecutor.execute(() -> {
-            try {
-                File apk = AppUpdateHelper.downloadApkToFile(
-                        info.apkUrl, destFile, proxy,
-                        new MediaDownloadHelper.DownloadProgressListener() {
-                            @Override
-                            public void onProgress(long downloadedBytes, long totalBytes) {
-                                if (cancelFlag.get()) return;
-                                long now = SystemClock.uptimeMillis();
-                                if (downloadedBytes > 0 && (now - lastUiAt[0]) < 150L) return;
-                                lastUiAt[0] = now;
-                                long displayTotal = totalBytes > 0 ? totalBytes : info.apkSizeBytes;
-                                runOnUiThread(() -> {
-                                    if (!cancelFlag.get() && UPDATE_DOWNLOAD_TOKEN.equals(bannerDownloadToken)) {
-                                        showDownloadProgressBanner(
-                                                UPDATE_DOWNLOAD_TOKEN, fileName, downloadedBytes, displayTotal);
-                                    }
-                                });
-                            }
-
-                            @Override
-                            public boolean isCancelled() {
-                                return cancelFlag.get();
-                            }
-                        });
-                runOnUiThread(() -> {
-                    if (activeUpdateCancelFlag == cancelFlag) activeUpdateCancelFlag = null;
-                    if (cancelFlag.get() || isFinishing() || isDestroyed()) return;
-                    pendingInstallApk = apk;
-                    showUpdateReadyBanner(apk);
-                    requestInstallApk(apk);
-                });
-            } catch (MediaDownloadHelper.DownloadCancelledException ignored) {
-                runOnUiThread(() -> {
-                    if (activeUpdateCancelFlag == cancelFlag) activeUpdateCancelFlag = null;
-                });
-            } catch (Exception e) {
-                Log.w("MuseUpdate", "APK download failed: " + e.getMessage());
-                runOnUiThread(() -> {
-                    if (activeUpdateCancelFlag == cancelFlag) activeUpdateCancelFlag = null;
-                    if (UPDATE_DOWNLOAD_TOKEN.equals(bannerDownloadToken)) {
-                        bannerDownloadToken = null;
-                        bannerShowsApkReady = false;
-                        hideDownloadBannerAnimated();
-                    }
-                    if (!isFinishing() && !isDestroyed()) {
-                        toast(getString(R.string.toast_update_download_failed));
-                    }
-                });
-            }
-        });
-    }
-
-    private void showUpdateReadyBanner(File apkFile) {
-        if (isFinishing() || isDestroyed() || downloadBanner == null || apkFile == null) return;
-        bannerDownloadToken = null;
-        bannerShowsApkReady = true;
-        Context tc = themedContext();
-        if (downloadBadge != null && downloadBadgeIcon != null) {
-            downloadBadge.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_download_badge_done));
-            downloadBadgeIcon.setImageResource(R.drawable.ic_check);
-            downloadBadgeIcon.setImageTintList(ColorStateList.valueOf(Color.WHITE));
-        }
-        if (textDownloadTitle != null) textDownloadTitle.setText(R.string.update_banner_ready);
-        if (textDownloadSaved != null) textDownloadSaved.setText(apkFile.getName());
-        if (downloadProgressBar != null) {
-            downloadProgressBar.setIndeterminate(false);
-            downloadProgressBar.setVisibility(View.GONE);
-        }
-        if (btnOpenDownload != null) {
-            btnOpenDownload.setVisibility(View.VISIBLE);
-            btnOpenDownload.setText(R.string.update_btn_install);
-            btnOpenDownload.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_pill_btn_primary));
-            btnOpenDownload.setTextColor(Color.WHITE);
-        }
-        revealDownloadBannerAnimated();
-        mainHandler.removeCallbacks(hideDownloadBannerRunnable);
-        mainHandler.postDelayed(hideDownloadBannerRunnable, 8000);
-    }
-
-    private void requestInstallApk(File apkFile) {
-        if (apkFile == null || !apkFile.exists() || isFinishing() || isDestroyed()) return;
-        pendingInstallApk = apkFile;
-        if (!getPackageManager().canRequestPackageInstalls()) {
-            toast(getString(R.string.toast_update_install_permission));
-            try {
-                Intent permIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + getPackageName()));
-                installPermissionLauncher.launch(permIntent);
-            } catch (Exception e) {
-                toast(getString(R.string.toast_update_install_failed));
-            }
-            return;
-        }
-        launchApkInstaller(apkFile);
-    }
-
-    private void launchApkInstaller(File apkFile) {
-        if (apkFile == null || !apkFile.exists()) return;
-        try {
-            Uri uri = FileProvider.getUriForFile(
-                    this, BuildConfig.APPLICATION_ID + ".fileprovider", apkFile);
-            Intent install = new Intent(Intent.ACTION_VIEW);
-            install.setDataAndType(uri, "application/vnd.android.package-archive");
-            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(install);
-        } catch (Exception e) {
-            Log.w("MuseUpdate", "launch installer failed: " + e.getMessage());
-            toast(getString(R.string.toast_update_install_failed));
-        }
     }
 
     private void openExternalUrl(String url) {

@@ -34,12 +34,13 @@ Muse Launcher 用 AndroidX WebView 的 **Multi-Profile** 能力，给每个账�
 | 🔍 搜索过滤 | 抽屉顶部搜索框，按**名称 + 标签**实时过滤列表和侧栏头像 |
 | 🖼️ 图片头像 | 头像除 1–2 字符 / Emoji（自适应单行不截断）外，支持上传**图片或 SVG**（PNG / JPG / WebP / SVG，自动居中裁方存储） |
 | 📌 桌面快捷方式 | 每个账号可在桌面创建独立快捷方式，**按侧栏命名显示账号头像图标**，点击直达该账号并自动全屏 |
+| 🌐 中日双语 | 默认随系统语言显示简体中文或日语，也可以在账号抽屉右上角一键切换 |
 | 🌗 日夜模式联动 | 侧栏与抽屉一键切换日间 / 夜间模式，**原生界面与 muse.ai 网页实时同步**并持久化 |
 | ↩️ 外部页一键回 Muse | 在聊天中点外链跳转到非 muse.ai 网页时，自动浮出可拖动「返回 Muse」按钮，一键回到原对话 |
 | 🎙️ 语音通话权限直通 | 应用获得系统麦克风权限后直接放行 muse.ai 语音通话，不再受浏览器站点权限拦截 |
 | ⛶ 全屏沉浸与视频全屏 | 隐藏侧栏全屏浏览（左缘右滑或返回键唤回），并支持网页视频真全屏播放 |
 | ⬇️ 媒体下载与自定义目录 | 支持 `blob:` / `data:` / `http(s):` 流式分块下载；默认自动归档到相册（`Pictures/Muse`、`Movies/Muse`）或 `Download/Muse`，支持自定义下载目录、实时进度/取消悬浮卡及长按图片保存 |
-| 🔄 应用内一键在线更新 | 直接对接 GitHub Releases（自动复用账号代理），24 小时静默检查或手动检查，支持应用内流式下载与自动拉起安装 |
+| 🔄 版本检查 | 通过 GitHub Releases 检查版本（优先使用账号代理），支持静默或手动检查，发现新版本后可在浏览器打开发布页 |
 | ⚡ 低资源占用 | 按设备内存动态控制 WebView 上限（2–3 个）、后台延迟 3 分钟自动回收非当前账号、空闲暂停 JS 定时器（保护语音通话与下载）、R8 精简至 ~1.4 MB |
 | 📎 附件上传与空间支持 | 附件上传支持多选与 `ClipData` 解析、拍照临时文件自动清理，完整支持空间 iframe |
 | 🕵️ UA 伪装 | 去除 WebView 标识，避免 muse.ai 误判为移动端而跳转应用商店 |
@@ -146,14 +147,27 @@ muse.ai 是 Meta 服务，国内网络直连不通。新建环境会**自动继�
 
 ```bash
 # 要求：JDK 17，Android SDK（compileSdk 34）
-./gradlew assembleRelease   # 输出 app/build/outputs/apk/release/
+./gradlew testDebugUnitTest assembleRelease
 ./gradlew assembleDebug
 ```
+
+提供以下环境变量后，`assembleRelease` 会用自己的发布密钥签名。请通过本机或构建平台的秘密管理功能设置这些值。
+
+| 环境变量 | 用途 |
+| --- | --- |
+| `MUSE_RELEASE_KEYSTORE` | 发布 keystore 的文件路径 |
+| `MUSE_RELEASE_STORE_PASSWORD` | keystore 密码 |
+| `MUSE_RELEASE_KEY_ALIAS` | 发布密钥的别名 |
+| `MUSE_RELEASE_KEY_PASSWORD` | 发布密钥的密码 |
+
+APK 输出到 `app/build/outputs/apk/release/`。四个变量均未设置时，构建会生成未签名的 APK。后续发布请使用同一把密钥。
+
+Fork 正式版的应用 ID 为 `com.seekstars.muselauncher.fork`，可与上游版并存。首次打开 Fork 正式版时，需要重新添加账号并登录。
 
 ## 🔒 隐私
 
 - 应用**不包含任何统计、上报或第三方 SDK**（仅 androidx.webkit / appcompat）；
-- 网络请求只发生在 muse.ai 本身与你自行配置的代理之间；
+- Muse 内容请求使用 muse.ai 及网页访问的资源地址。版本检查请求发往此 Fork 的 GitHub Releases；
 - 账号元数据（名称/头像/标签/代理）存于本机 SharedPreferences；登录数据存于各账号的本机 WebView Profile；
 - **系统备份已禁用**（`allowBackup=false`）：登录态等敏感数据不会进入云备份或设备迁移，卸载应用即全部清除；
 - 账号数据损坏时自动从滚动备份自愈，无法恢复时原始内容会留底在应用私有目录，不会静默丢失。

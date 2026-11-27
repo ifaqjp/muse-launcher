@@ -604,7 +604,12 @@ public final class MediaDownloadHelper {
     }
 
     /** 将 SAF Tree URI 格式化为易读的目录路径（如 Download/Muse、SD卡/Muse） */
-    public static String formatTreeUriDisplay(String treeUri) {
+    public static String formatTreeUriDisplay(Context context, String treeUri) {
+        return formatTreeUriDisplay(treeUri, context.getString(R.string.storage_internal_root),
+                context.getString(R.string.storage_external));
+    }
+
+    static String formatTreeUriDisplay(String treeUri, String internalRoot, String externalStorage) {
         if (treeUri == null || treeUri.trim().isEmpty()) return "";
         String docId = extractTreeDocId(treeUri);
         if (docId == null || docId.isEmpty()) return treeUri;
@@ -613,9 +618,9 @@ public final class MediaDownloadHelper {
             String volume = docId.substring(0, colon);
             String path = trimSlashes(docId.substring(colon + 1));
             if ("primary".equalsIgnoreCase(volume)) {
-                return path.isEmpty() ? "内部存储根目录" : path;
+                return path.isEmpty() ? internalRoot : path;
             }
-            return path.isEmpty() ? ("外置存储(" + volume + ")") : ("外置存储/" + path);
+            return path.isEmpty() ? (externalStorage + "(" + volume + ")") : (externalStorage + "/" + path);
         }
         return trimSlashes(docId);
     }
@@ -689,7 +694,7 @@ public final class MediaDownloadHelper {
             return null;
         }
         String actualName = queryDisplayName(resolver, createdUri, dest.fileName);
-        String displayDir = formatTreeUriDisplay(treeUriStr);
+        String displayDir = formatTreeUriDisplay(ctx, treeUriStr);
         Destination effective = new Destination(dest.category, displayDir, dest.mimeType, actualName);
         String primaryRel = extractPrimaryRelativePath(treeUriStr);
         String scanPath = null;

@@ -473,17 +473,18 @@ public class AccountConfigActivity extends AppCompatActivity {
         testBtn.setEnabled(true);
         testBtn.setText(R.string.config_proxy_test);
         if (ok) {
-            testStatus.setText(getString(R.string.config_proxy_ok) + "（" + ms + " ms）");
+            String status = getString(R.string.config_proxy_ok, ms);
+            testStatus.setText(status);
             if (pendingSave) {
                 pendingSave = false;
                 persist();
                 testStatus.setText(getString(R.string.config_proxy_saved)
-                        + " · " + getString(R.string.config_proxy_ok) + "（" + ms + " ms）");
+                        + " · " + status);
             }
         } else if (err == null) {
             testStatus.setText(R.string.config_proxy_timeout);
         } else {
-            testStatus.setText(getString(R.string.config_proxy_fail) + err);
+            testStatus.setText(getString(R.string.config_proxy_fail, err));
         }
     }
 }

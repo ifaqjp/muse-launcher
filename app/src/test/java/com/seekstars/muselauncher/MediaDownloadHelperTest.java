@@ -130,20 +130,22 @@ public class MediaDownloadHelperTest {
 
     @Test
     public void formatTreeUriDisplay_andPrimaryRelativePath() {
+        String internalRoot = "内部ストレージのルート";
+        String externalStorage = "外部ストレージ";
         String dl = "content://com.android.externalstorage.documents/tree/primary%3ADownload%2FMyMuse";
-        assertEquals("Download/MyMuse", MediaDownloadHelper.formatTreeUriDisplay(dl));
+        assertEquals("Download/MyMuse", MediaDownloadHelper.formatTreeUriDisplay(dl, internalRoot, externalStorage));
         assertEquals("Download/MyMuse", MediaDownloadHelper.extractPrimaryRelativePath(dl));
 
         String root = "content://com.android.externalstorage.documents/tree/primary%3A";
-        assertEquals("内部存储根目录", MediaDownloadHelper.formatTreeUriDisplay(root));
+        assertEquals(internalRoot, MediaDownloadHelper.formatTreeUriDisplay(root, internalRoot, externalStorage));
         assertEquals("", MediaDownloadHelper.extractPrimaryRelativePath(root));
 
         String sd = "content://com.android.externalstorage.documents/tree/1234-ABCD%3AMuseFiles";
-        assertEquals("外置存储/MuseFiles", MediaDownloadHelper.formatTreeUriDisplay(sd));
+        assertEquals("外部ストレージ/MuseFiles", MediaDownloadHelper.formatTreeUriDisplay(sd, internalRoot, externalStorage));
         assertNull(MediaDownloadHelper.extractPrimaryRelativePath(sd));
 
-        assertEquals("", MediaDownloadHelper.formatTreeUriDisplay(""));
-        assertEquals("", MediaDownloadHelper.formatTreeUriDisplay(null));
+        assertEquals("", MediaDownloadHelper.formatTreeUriDisplay("", internalRoot, externalStorage));
+        assertEquals("", MediaDownloadHelper.formatTreeUriDisplay(null, internalRoot, externalStorage));
     }
 
     @Test

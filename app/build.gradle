@@ -2,6 +2,16 @@ plugins {
     id 'com.android.application'
 }
 
+def releaseKeystore = providers.environmentVariable('MUSE_RELEASE_KEYSTORE').orNull
+def releaseStorePassword = providers.environmentVariable('MUSE_RELEASE_STORE_PASSWORD').orNull
+def releaseKeyAlias = providers.environmentVariable('MUSE_RELEASE_KEY_ALIAS').orNull
+def releaseKeyPassword = providers.environmentVariable('MUSE_RELEASE_KEY_PASSWORD').orNull
+def releaseSigningInputs = [releaseKeystore, releaseStorePassword, releaseKeyAlias, releaseKeyPassword]
+def hasReleaseSigning = releaseSigningInputs.every { it }
+if (!hasReleaseSigning && releaseSigningInputs.any { it }) {
+    throw new GradleException('Set all four MUSE_RELEASE_* signing variables.')
+}
+
 android {
     namespace 'com.seekstars.muselauncher'
     compileSdk 34
@@ -10,8 +20,8 @@ android {
         applicationId "com.seekstars.muselauncher"
         minSdk 29
         targetSdk 34
-        versionCode 6
-        versionName "1.4.1"
+        versionCode 8
+        versionName "1.4.3"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -21,12 +31,26 @@ android {
         buildConfig true
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile = rootProject.file(releaseKeystore)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.debug
+            applicationIdSuffix '.fork'
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 

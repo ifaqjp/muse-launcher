@@ -25,25 +25,19 @@ public class AppUpdateHelperTest {
     }
 
     @Test
-    public void parseReleaseJson_prefersReleaseApkOverDebugAndIgnoresAndroidTest() {
+    public void parseReleaseJson_readsReleasePageAndNotes() {
         String json = "{"
                 + "\"tag_name\":\"v1.4\","
                 + "\"name\":\"Muse Launcher v1.4\","
-                + "\"html_url\":\"https://github.com/seekstars306/muse-launcher/releases/tag/v1.4\","
-                + "\"body\":\"### 新增\\n- **在线升级**：支持应用内一键下载安装\\n- 修复 `blob:` 下载路径\","
-                + "\"assets\":["
-                + "{\"name\":\"app-debug-androidTest.apk\",\"size\":100,\"browser_download_url\":\"https://example.com/test.apk\"},"
-                + "{\"name\":\"app-debug.apk\",\"size\":7800000,\"browser_download_url\":\"https://example.com/debug.apk\"},"
-                + "{\"name\":\"muse-launcher-v1.4.apk\",\"size\":1420000,\"browser_download_url\":\"https://example.com/release.apk\"}"
-                + "]}";
+                + "\"html_url\":\"https://github.com/ifaqjp/muse-launcher/releases/tag/v1.4\","
+                + "\"body\":\"### 新增\\n- **在线升级**：在浏览器打开发布页\\n- 修复 `blob:` 下载路径\""
+                + "}";
         AppUpdateHelper.ReleaseInfo info = AppUpdateHelper.parseReleaseJson(json);
         assertNotNull(info);
         assertEquals("v1.4", info.tagName);
         assertEquals("1.4", info.versionName);
-        assertEquals("muse-launcher-v1.4.apk", info.apkName);
-        assertEquals("https://example.com/release.apk", info.apkUrl);
-        assertEquals(1420000L, info.apkSizeBytes);
-        assertTrue(info.notes.contains("• 在线升级：支持应用内一键下载安装"));
+        assertEquals("https://github.com/ifaqjp/muse-launcher/releases/tag/v1.4", info.htmlUrl);
+        assertTrue(info.notes.contains("• 在线升级：在浏览器打开发布页"));
         assertTrue(info.notes.contains("• 修复 blob: 下载路径"));
     }
 
@@ -60,12 +54,5 @@ public class AppUpdateHelperTest {
         assertTrue(AppUpdateHelper.shouldAutoCheck(0L, now));
         assertFalse(AppUpdateHelper.shouldAutoCheck(now - 3600_000L, now));
         assertTrue(AppUpdateHelper.shouldAutoCheck(now - AppUpdateHelper.AUTO_CHECK_INTERVAL_MS, now));
-    }
-
-    @Test
-    public void zipMagic_detectsValidApkHeader() {
-        assertTrue(AppUpdateHelper.isZipMagic(new byte[]{0x50, 0x4B, 0x03, 0x04}, 4));
-        assertFalse(AppUpdateHelper.isZipMagic(new byte[]{'<', 'h', 't', 'm'}, 4));
-        assertFalse(AppUpdateHelper.isZipMagic(new byte[]{0x50, 0x4B}, 2));
     }
 }

@@ -2,12 +2,9 @@ package com.seekstars.muselauncher;
 
 import android.util.Base64;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Authenticator;
@@ -17,20 +14,14 @@ import java.net.PasswordAuthentication;
 import java.net.Proxy;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
 
-/**
- * 轻量级应用内在线升级工具（零常驻后台，直接对接 GitHub Releases）：
- * - 支持自动复刻当前账号代理访问 GitHub API 与下载 Release APK，代理失败自动回退直连；
- * - 语义化版本号比较，优先选择正式版 .apk 资产；
- * - 流式分块落盘到 cache/updates/，校验 APK ZIP 头，支持实时进度与随时取消。
- */
+/** 从 GitHub Releases 读取版本和发布说明。 */
 public final class AppUpdateHelper {
 
     public static final String RELEASES_API_URL =
-            "https://api.github.com/repos/seekstars306/muse-launcher/releases/latest";
+            "https://api.github.com/repos/ifaqjp/muse-launcher/releases/latest";
     public static final String RELEASES_WEB_URL =
-            "https://github.com/seekstars306/muse-launcher/releases/latest";
+            "https://github.com/ifaqjp/muse-launcher/releases/latest";
     /** 自动静默检查更新的最小间隔（24 小时） */
     public static final long AUTO_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L;
 
@@ -42,20 +33,14 @@ public final class AppUpdateHelper {
         public final String versionName;
         public final String title;
         public final String notes;
-        public final String apkUrl;
-        public final String apkName;
-        public final long apkSizeBytes;
         public final String htmlUrl;
 
         public ReleaseInfo(String tagName, String versionName, String title, String notes,
-                           String apkUrl, String apkName, long apkSizeBytes, String htmlUrl) {
+                           String htmlUrl) {
             this.tagName = tagName;
             this.versionName = versionName;
             this.title = title;
             this.notes = notes;
-            this.apkUrl = apkUrl;
-            this.apkName = apkName;
-            this.apkSizeBytes = apkSizeBytes;
             this.htmlUrl = htmlUrl;
         }
     }
@@ -143,7 +128,7 @@ public final class AppUpdateHelper {
         return sb.toString().trim();
     }
 
-    /** 解析 GitHub Releases `/releases/latest` JSON 响应，自动挑选最合适的正式版 APK */
+    /** 解析 GitHub Releases `/releases/latest` 的版本元数据 */
     public static ReleaseInfo parseReleaseJson(String json) {
         if (json == null || json.trim().isEmpty()) return null;
         try {
@@ -157,34 +142,7 @@ public final class AppUpdateHelper {
             String notes = cleanReleaseNotes(root.optString("body", ""));
             String htmlUrl = root.optString("html_url", "").trim();
             if (htmlUrl.isEmpty()) htmlUrl = RELEASES_WEB_URL;
-
-            String bestUrl = "";
-            String bestName = "";
-            long bestSize = 0L;
-            int bestScore = -1;
-            JSONArray assets = root.optJSONArray("assets");
-            if (assets != null) {
-                for (int i = 0; i < assets.length(); i++) {
-                    JSONObject asset = assets.optJSONObject(i);
-                    if (asset == null) continue;
-                    String name = asset.optString("name", "").trim();
-                    String url = asset.optString("browser_download_url", "").trim();
-                    if (name.isEmpty() || url.isEmpty()) continue;
-                    String lower = name.toLowerCase(Locale.ROOT);
-                    if (!lower.endsWith(".apk")) continue;
-                    if (lower.contains("androidtest")) continue;
-                    int score = 10;
-                    if (lower.contains("release")) score += 5;
-                    if (lower.contains("debug")) score -= 6;
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestUrl = url;
-                        bestName = name;
-                        bestSize = Math.max(0L, asset.optLong("size", 0L));
-                    }
-                }
-            }
-            return new ReleaseInfo(tag, ver, title, notes, bestUrl, bestName, bestSize, htmlUrl);
+            return new ReleaseInfo(tag, ver, title, notes, htmlUrl);
         } catch (Exception e) {
             return null;
         }
@@ -227,105 +185,6 @@ public final class AppUpdateHelper {
         } finally {
             conn.disconnect();
         }
-    }
-
-    /**
-     * 流式下载 Release APK 到指定文件（先写 .part 再原子重命名），校验 APK ZIP 魔数，
-     * 优先走账号代理，连接失败自动回退直连；支持实时进度与用户取消。
-     */
-    public static File downloadApkToFile(
-            String apkUrl,
-            File destFile,
-            String proxyUrl,
-            MediaDownloadHelper.DownloadProgressListener listener) throws IOException {
-        if (listener != null && listener.isCancelled()) {
-            throw new MediaDownloadHelper.DownloadCancelledException();
-        }
-        if (proxyUrl != null && !proxyUrl.trim().isEmpty()) {
-            try {
-                return downloadApkOnce(apkUrl, destFile, proxyUrl.trim(), listener);
-            } catch (MediaDownloadHelper.DownloadCancelledException e) {
-                throw e;
-            } catch (IOException proxyErr) {
-                if (listener != null && listener.isCancelled()) {
-                    throw new MediaDownloadHelper.DownloadCancelledException();
-                }
-                // 代理通道失败时回退直连重试一次
-                try {
-                    return downloadApkOnce(apkUrl, destFile, null, listener);
-                } catch (IOException directErr) {
-                    throw proxyErr;
-                }
-            }
-        }
-        return downloadApkOnce(apkUrl, destFile, null, listener);
-    }
-
-    private static File downloadApkOnce(
-            String apkUrl,
-            File destFile,
-            String proxyUrl,
-            MediaDownloadHelper.DownloadProgressListener listener) throws IOException {
-        File parent = destFile.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            throw new IOException("Cannot create updates dir");
-        }
-        File partFile = new File(destFile.getParentFile(), destFile.getName() + ".part");
-        //noinspection ResultOfMethodCallIgnored
-        partFile.delete();
-
-        HttpURLConnection conn = openConnectionWithRedirects(
-                apkUrl, proxyUrl, "application/octet-stream", 15000, 30000);
-        try {
-            long expectedTotal = conn.getContentLengthLong();
-            if (listener != null) listener.onProgress(0L, expectedTotal);
-
-            long written = 0L;
-            byte[] header = new byte[4];
-            int headerRead = 0;
-            byte[] buf = new byte[65536];
-            try (InputStream in = conn.getInputStream();
-                 FileOutputStream out = new FileOutputStream(partFile)) {
-                int n;
-                while ((n = in.read(buf)) != -1) {
-                    if (listener != null && listener.isCancelled()) {
-                        throw new MediaDownloadHelper.DownloadCancelledException();
-                    }
-                    if (headerRead < 4) {
-                        int take = Math.min(4 - headerRead, n);
-                        System.arraycopy(buf, 0, header, headerRead, take);
-                        headerRead += take;
-                    }
-                    out.write(buf, 0, n);
-                    written += n;
-                    if (listener != null) listener.onProgress(written, expectedTotal);
-                }
-                out.flush();
-            }
-            if (written <= 0 || !isZipMagic(header, headerRead)) {
-                throw new IOException("Downloaded file is not a valid APK");
-            }
-            //noinspection ResultOfMethodCallIgnored
-            if (destFile.exists()) destFile.delete();
-            if (!partFile.renameTo(destFile)) {
-                throw new IOException("Failed to finalize APK file");
-            }
-            return destFile;
-        } catch (IOException | RuntimeException e) {
-            //noinspection ResultOfMethodCallIgnored
-            partFile.delete();
-            throw e;
-        } finally {
-            conn.disconnect();
-        }
-    }
-
-    static boolean isZipMagic(byte[] header, int len) {
-        return len >= 4
-                && header[0] == 0x50
-                && header[1] == 0x4B
-                && header[2] == 0x03
-                && header[3] == 0x04;
     }
 
     private static HttpURLConnection openConnectionWithRedirects(
