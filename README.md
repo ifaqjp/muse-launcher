@@ -39,8 +39,7 @@ Muse Launcher 用 AndroidX WebView 的 **Multi-Profile** 能力，给每个账�
 | ↩️ 外部页一键回 Muse | 在聊天中点外链跳转到非 muse.ai 网页时，自动浮出可拖动「返回 Muse」按钮，一键回到原对话 |
 | 🎙️ 语音通话权限直通 | 应用获得系统麦克风权限后直接放行 muse.ai 语音通话，不再受浏览器站点权限拦截 |
 | ⛶ 全屏沉浸与视频全屏 | 隐藏侧栏全屏浏览（左缘右滑或返回键唤回），并支持网页视频真全屏播放 |
-| ⬇️ 媒体下载与自定义目录 | 支持 `blob:` / `data:` / `http(s):` 流式分块下载；默认自动归档到相册（`Pictures/Muse`、`Movies/Muse`）或 `Download/Muse`，支持自定义下载目录、实时进度/取消悬浮卡及长按图片保存 |
-| 🔄 版本检查 | 通过 GitHub Releases 检查版本（优先使用账号代理），支持静默或手动检查，发现新版本后可在浏览器打开发布页 |
+| ⬇️ 媒体下载与自定义目录 | 支持 `blob:` / `data:` / `http(s):` 流式分块下载；默认按类型归档到 `Pictures/Muse/Account-N`、`Movies/Muse/Account-N` 或 `Download/Muse/Account-N`。选用自定义根目录时，也会按账号建立 `Account-N` 子目录，账号抽屉会显示当前对应的目录名。支持实时进度、取消及长按图片保存 |
 | ⚡ 低资源占用 | 按设备内存动态控制 WebView 上限（2–3 个）、后台延迟 3 分钟自动回收非当前账号、空闲暂停 JS 定时器（保护语音通话与下载）、R8 精简至 ~1.4 MB |
 | 📎 附件上传与空间支持 | 附件上传支持多选与 `ClipData` 解析、拍照临时文件自动清理，完整支持空间 iframe |
 | 🕵️ UA 伪装 | 去除 WebView 标识，避免 muse.ai 误判为移动端而跳转应用商店 |
@@ -167,7 +166,7 @@ Fork 正式版的应用 ID 为 `com.seekstars.muselauncher.fork`，可与上游�
 ## 🔒 隐私
 
 - 应用**不包含任何统计、上报或第三方 SDK**（仅 androidx.webkit / appcompat）；
-- Muse 内容请求使用 muse.ai 及网页访问的资源地址。版本检查请求发往此 Fork 的 GitHub Releases；
+- Muse 内容请求使用 muse.ai 及网页访问的资源地址；
 - 账号元数据（名称/头像/标签/代理）存于本机 SharedPreferences；登录数据存于各账号的本机 WebView Profile；
 - **系统备份已禁用**（`allowBackup=false`）：登录态等敏感数据不会进入云备份或设备迁移，卸载应用即全部清除；
 - 账号数据损坏时自动从滚动备份自愈，无法恢复时原始内容会留底在应用私有目录，不会静默丢失。

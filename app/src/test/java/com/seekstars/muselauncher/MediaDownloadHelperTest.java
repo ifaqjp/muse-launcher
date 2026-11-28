@@ -129,6 +129,15 @@ public class MediaDownloadHelperTest {
     }
 
     @Test
+    public void accountRelativePath_separatesAccountDownloadsOnEveryRoot() {
+        String[] roots = {"Pictures/Muse", "Movies/Muse", "Download/Muse", "Download/Custom"};
+        for (String root : roots) {
+            assertEquals(root + "/Account-2", MediaDownloadHelper.accountRelativePath(root, 2));
+            assertEquals(root + "/Account-23", MediaDownloadHelper.accountRelativePath(root, 23));
+        }
+    }
+
+    @Test
     public void formatTreeUriDisplay_andPrimaryRelativePath() {
         String internalRoot = "内部ストレージのルート";
         String externalStorage = "外部ストレージ";

@@ -21,8 +21,6 @@
     <color name="input_bg">#0F1114</color>
     <color name="btn_gray">#22252C</color>
     <color name="btn_gray_text">#D6DAE0</color>
-    <color name="add_card_bg">#1414171C</color>
-    <color name="add_card_stroke">#2E3947</color>
     <color name="rail_add_stroke">#2C3644</color>
     <color name="dot_off">#4A4F57</color>
     <color name="mtile_bg">#FFFFFF</color>

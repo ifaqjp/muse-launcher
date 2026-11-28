@@ -135,12 +135,7 @@ public class MainActivity extends AppCompatActivity {
     private TextView drawerTitle;
     private View drawerEmpty;
     private TextView accCount;
-    private View btnAddAccount;
-    private ImageView addPlusIcon;
-    private TextView addAccountTitle;
-    private TextView addAccountSub;
-    private ImageView shieldIcon;
-    private TextView drawerFootnote;
+    private ImageButton btnAddAccount;
     private FrameLayout webContainer;
     private View emptyState;
     private TextView emptyTile;
@@ -170,16 +165,12 @@ public class MainActivity extends AppCompatActivity {
     private TextView textDownloadSaved;
     private ProgressBar downloadProgressBar;
     private TextView btnOpenDownload;
-    private View downloadDirCard;
+    private View drawerActions;
+    private TextView drawerVersion;
     private TextView downloadDirTitle;
     private TextView downloadDirPath;
     private TextView btnPickDownloadDir;
     private TextView btnResetDownloadDir;
-    private View updateCard;
-    private TextView updateCardTitle;
-    private View updateBadgeDot;
-    private TextView updateVersionSub;
-    private TextView btnCheckUpdate;
     private ActivityResultLauncher<Uri> pickDownloadDirLauncher;
 
     /** 闲置 30 秒自动回收下载工作线程，不下载时零后台线程常驻 */
@@ -188,9 +179,6 @@ public class MainActivity extends AppCompatActivity {
     private final Map<String, WebDownloadSession> activeWebDownloads = new ConcurrentHashMap<>();
     private String bannerDownloadToken;
     private MediaDownloadHelper.SavedMedia lastSavedMedia;
-    private AppUpdateHelper.ReleaseInfo availableUpdate;
-    private boolean checkingUpdate;
-    private Dialog activeUpdateDialog;
     private final Runnable hideDownloadBannerRunnable = this::hideDownloadBannerAnimated;
 
     /** 每个账号一个独立 WebView（Profile 只能在 WebView 初始化前设置一次）；按设备内存动态设定常驻上限 */
@@ -293,11 +281,6 @@ public class MainActivity extends AppCompatActivity {
         drawerEmpty = findViewById(R.id.drawerEmpty);
         accCount = findViewById(R.id.accCount);
         btnAddAccount = findViewById(R.id.btnAddAccount);
-        addPlusIcon = findViewById(R.id.addPlusIcon);
-        addAccountTitle = findViewById(R.id.addAccountTitle);
-        addAccountSub = findViewById(R.id.addAccountSub);
-        shieldIcon = findViewById(R.id.shieldIcon);
-        drawerFootnote = findViewById(R.id.drawerFootnote);
         webContainer = findViewById(R.id.webContainer);
         errorOverlay = findViewById(R.id.errorOverlay);
         errorTile = findViewById(R.id.errorTile);
@@ -324,16 +307,13 @@ public class MainActivity extends AppCompatActivity {
         textDownloadSaved = findViewById(R.id.textDownloadSaved);
         downloadProgressBar = findViewById(R.id.downloadProgressBar);
         btnOpenDownload = findViewById(R.id.btnOpenDownload);
-        downloadDirCard = findViewById(R.id.downloadDirCard);
+        drawerActions = findViewById(R.id.drawerActions);
+        drawerVersion = findViewById(R.id.drawerVersion);
+        drawerVersion.setText(getString(R.string.drawer_version, BuildConfig.VERSION_NAME));
         downloadDirTitle = findViewById(R.id.downloadDirTitle);
         downloadDirPath = findViewById(R.id.downloadDirPath);
         btnPickDownloadDir = findViewById(R.id.btnPickDownloadDir);
         btnResetDownloadDir = findViewById(R.id.btnResetDownloadDir);
-        updateCard = findViewById(R.id.updateCard);
-        updateCardTitle = findViewById(R.id.updateCardTitle);
-        updateBadgeDot = findViewById(R.id.updateBadgeDot);
-        updateVersionSub = findViewById(R.id.updateVersionSub);
-        btnCheckUpdate = findViewById(R.id.btnCheckUpdate);
         if (downloadBanner != null) {
             downloadBanner.setOnClickListener(v -> {
                 if (bannerDownloadToken != null) return;
@@ -363,24 +343,7 @@ public class MainActivity extends AppCompatActivity {
         if (btnResetDownloadDir != null) {
             btnResetDownloadDir.setOnClickListener(v -> resetDownloadDir());
         }
-        View.OnClickListener updateClickListener = v -> {
-            if (availableUpdate != null) {
-                showUpdateDialog(availableUpdate);
-            } else {
-                checkForUpdates(true);
-            }
-        };
-        if (btnCheckUpdate != null) btnCheckUpdate.setOnClickListener(updateClickListener);
-        if (updateCard != null) updateCard.setOnClickListener(updateClickListener);
         refreshDownloadDirUi();
-        refreshUpdateCardUi();
-        // 冷启动满 24 小时延迟 3.5 秒静默检查一次更新，避免与首屏网页加载争抢带宽
-        mainHandler.postDelayed(() -> {
-            if (!isFinishing() && !isDestroyed() && store != null
-                    && AppUpdateHelper.shouldAutoCheck(store.getLastUpdateCheckAt(), System.currentTimeMillis())) {
-                checkForUpdates(false);
-            }
-        }, 3500L);
 
         btnRailExpand.setOnClickListener(v -> drawerLayout.openDrawer(drawerContent));
         btnCollapse.setOnClickListener(v -> drawerLayout.closeDrawer(drawerContent));
@@ -530,15 +493,6 @@ public class MainActivity extends AppCompatActivity {
             if (cfgId >= 0) {
                 openConfig(cfgId, cmd.proxyPreset, cmd.proxyAutoTest, cmd.proxySave);
             }
-        }
-        if (launchIntent != null && launchIntent.getBooleanExtra("preview_update_dialog", false)) {
-            AppUpdateHelper.ReleaseInfo sample = new AppUpdateHelper.ReleaseInfo(
-                    "v1.4", "1.4", "Muse Launcher v1.4",
-                    getString(R.string.update_notes_preview),
-                    AppUpdateHelper.RELEASES_WEB_URL);
-            availableUpdate = sample;
-            refreshUpdateCardUi();
-            mainHandler.postDelayed(() -> showUpdateDialog(sample), 300L);
         }
         if (launchIntent != null && launchIntent.getBooleanExtra("preview_context_menu", false)) {
             mainHandler.postDelayed(() -> {
@@ -727,13 +681,9 @@ public class MainActivity extends AppCompatActivity {
         }
         if (drawerEmpty instanceof TextView) ((TextView) drawerEmpty).setTextColor(textMuted);
         if (btnAddAccount != null) {
-            btnAddAccount.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_addcard));
+            btnAddAccount.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_rail_btn));
+            btnAddAccount.setImageTintList(blueTint);
         }
-        if (addPlusIcon != null) addPlusIcon.setImageTintList(blueTint);
-        if (addAccountTitle != null) addAccountTitle.setTextColor(textPrimary);
-        if (addAccountSub != null) addAccountSub.setTextColor(textMuted);
-        if (shieldIcon != null) shieldIcon.setImageTintList(iconSearchTint);
-        if (drawerFootnote != null) drawerFootnote.setTextColor(textMuted);
 
         if (emptyTile != null) emptyTile.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_mtile));
         if (emptyTitle != null) emptyTitle.setTextColor(textPrimary);
@@ -773,20 +723,20 @@ public class MainActivity extends AppCompatActivity {
                     active ? R.drawable.bg_pill_btn_muted : R.drawable.bg_pill_btn_primary));
             btnOpenDownload.setTextColor(active ? btnGrayText : Color.WHITE);
         }
-        if (downloadDirCard != null) {
-            downloadDirCard.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_card));
+        if (drawerActions != null) {
+            drawerActions.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_card));
+            drawerVersion.setTextColor(textMuted);
         }
         if (downloadDirTitle != null) downloadDirTitle.setTextColor(textPrimary);
         if (downloadDirPath != null) downloadDirPath.setTextColor(textMuted);
         if (btnPickDownloadDir != null) {
-            btnPickDownloadDir.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_editbtn));
-            btnPickDownloadDir.setTextColor(btnGrayText);
+            btnPickDownloadDir.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_rail_btn));
+            btnPickDownloadDir.setTextColor(textPrimary);
         }
         if (btnResetDownloadDir != null) {
-            btnResetDownloadDir.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_editbtn));
-            btnResetDownloadDir.setTextColor(btnGrayText);
+            btnResetDownloadDir.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_rail_btn));
+            btnResetDownloadDir.setTextColor(textMuted);
         }
-        refreshUpdateCardUi();
 
         renderAccounts();
     }
@@ -1656,13 +1606,6 @@ public class MainActivity extends AppCompatActivity {
             }
             activeContextDialog = null;
         }
-        if (activeUpdateDialog != null) {
-            try {
-                activeUpdateDialog.dismiss();
-            } catch (Exception ignored) {
-            }
-            activeUpdateDialog = null;
-        }
         mainHandler.removeCallbacksAndMessages(null);
         if (webContainer != null) webContainer.removeCallbacks(hideSplashRunnable);
         probeQueue = null;
@@ -1713,7 +1656,9 @@ public class MainActivity extends AppCompatActivity {
         int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
         try {
             getContentResolver().takePersistableUriPermission(treeUri, flags);
-        } catch (Exception ignored) {
+        } catch (SecurityException e) {
+            toast(getString(R.string.toast_download_dir_access_denied));
+            return;
         }
         String old = store.getDownloadTreeUri();
         String next = treeUri.toString();
@@ -1748,10 +1693,21 @@ public class MainActivity extends AppCompatActivity {
     private void refreshDownloadDirUi() {
         if (downloadDirPath == null || store == null) return;
         String custom = store.getDownloadTreeUri();
-        boolean hasCustom = custom != null && !custom.isEmpty();
-        downloadDirPath.setText(hasCustom
+        boolean hasCustom = !custom.isEmpty();
+        Account account = store.findById(store.getCurrentId());
+        String path = hasCustom
                 ? MediaDownloadHelper.formatTreeUriDisplay(this, custom)
-                : getString(R.string.drawer_download_dir_default));
+                : getString(R.string.drawer_download_dir_default);
+        if (account != null) {
+            if (hasCustom) {
+                path = MediaDownloadHelper.accountRelativePath(path, account.id);
+            } else {
+                path = getString(R.string.drawer_download_dir_default_account_path,
+                        MediaDownloadHelper.accountRelativePath("Muse", account.id));
+            }
+            path = getString(R.string.drawer_download_dir_account, account.name, path);
+        }
+        downloadDirPath.setText(path);
         if (btnResetDownloadDir != null) {
             btnResetDownloadDir.setVisibility(hasCustom ? View.VISIBLE : View.GONE);
         }
@@ -1813,7 +1769,7 @@ public class MainActivity extends AppCompatActivity {
                     MediaDownloadHelper.Destination dest = MediaDownloadHelper.resolveDestination(
                             url, contentDisposition, payload.mimeType, null);
                     pending = MediaDownloadHelper.openPendingDownload(
-                            getApplicationContext(), dest, customTreeUri);
+                            getApplicationContext(), dest, customTreeUri, accountId);
                     pending.out.write(payload.bytes);
                     MediaDownloadHelper.SavedMedia saved = pending.commit();
                     runOnUiThread(() -> showDownloadSavedBanner(saved));
@@ -1914,7 +1870,7 @@ public class MainActivity extends AppCompatActivity {
                             session.url, cd, mime, null);
                     session.displayName = dest.fileName;
                     session.pending = MediaDownloadHelper.openPendingDownload(
-                            getApplicationContext(), dest, session.customTreeUri);
+                            getApplicationContext(), dest, session.customTreeUri, session.accountId);
                     notifyDownloadProgressThrottled(session, true);
                 } catch (Exception e) {
                     activeWebDownloads.remove(token);
@@ -2024,7 +1980,7 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** 兜底路径：先原生带代理+Cookie 流式写入 MediaStore，失败再回退系统 DownloadManager（公共 Download/Muse/） */
+    /** 原生流式下载失败时，交给系统 DownloadManager 写入发起账号的公共下载子目录。 */
     private void fallbackNativeDownload(WebDownloadSession session) {
         downloadExecutor.execute(() -> {
             if (session.cancelled) {
@@ -2044,6 +2000,7 @@ public class MainActivity extends AppCompatActivity {
                         session.cookieManager,
                         session.proxy,
                         session.customTreeUri,
+                        session.accountId,
                         new MediaDownloadHelper.DownloadProgressListener() {
                             @Override
                             public void onProgress(long downloadedBytes, long totalBytes) {
@@ -2069,7 +2026,7 @@ public class MainActivity extends AppCompatActivity {
 
             activeWebDownloads.remove(session.token);
             if (session.cancelled) return;
-            // 最终兜底：系统 DownloadManager 明确落盘到公共 Download/Muse/（绝不进私有隐藏缓存）
+            // 系统下载兜底也按发起账号分目录。
             runOnUiThread(() -> {
                 if (session.token.equals(bannerDownloadToken)) {
                     bannerDownloadToken = null;
@@ -2084,14 +2041,16 @@ public class MainActivity extends AppCompatActivity {
         try {
             MediaDownloadHelper.Destination dest = MediaDownloadHelper.resolveDestination(
                     session.url, session.contentDisposition, session.mimeType, null);
+            String path = MediaDownloadHelper.accountRelativePath("Muse", session.accountId)
+                    + "/" + dest.fileName;
+            String displayPath = Environment.DIRECTORY_DOWNLOADS + "/" + path;
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(session.url));
             req.setTitle(dest.fileName);
-            req.setDescription("Download/Muse/" + dest.fileName);
+            req.setDescription(displayPath);
             req.setMimeType(dest.mimeType);
             req.setNotificationVisibility(
                     DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            req.setDestinationInExternalPublicDir(
-                    Environment.DIRECTORY_DOWNLOADS, "Muse/" + dest.fileName);
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, path);
             if (session.userAgent != null && !session.userAgent.isEmpty()) {
                 req.addRequestHeader("User-Agent", session.userAgent);
             }
@@ -2106,7 +2065,7 @@ public class MainActivity extends AppCompatActivity {
             }
             DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
             dm.enqueue(req);
-            toast(getString(R.string.toast_download_fallback_dm, dest.fileName));
+            toast(getString(R.string.toast_download_fallback_dm, displayPath));
         } catch (Exception e) {
             Log.w("MuseDownload", "DownloadManager fallback failed: " + e.getMessage());
             toast(getString(R.string.toast_download_failed));
@@ -2533,175 +2492,6 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    // ---------- 应用内在线检查更新与一键安装（方案 A） ----------
-
-    private void refreshUpdateCardUi() {
-        if (updateCard == null) return;
-        Context tc = themedContext();
-        int textPrimary = ContextCompat.getColor(tc, R.color.text_primary);
-        int textMuted = ContextCompat.getColor(tc, R.color.text_muted);
-        int blue = ContextCompat.getColor(tc, R.color.blue);
-        int btnGrayText = ContextCompat.getColor(tc, R.color.btn_gray_text);
-
-        updateCard.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_card));
-        if (updateCardTitle != null) updateCardTitle.setTextColor(textPrimary);
-        if (updateBadgeDot != null) {
-            updateBadgeDot.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_update_dot));
-            updateBadgeDot.setVisibility(availableUpdate != null ? View.VISIBLE : View.GONE);
-        }
-        if (updateVersionSub != null) {
-            if (availableUpdate != null) {
-                updateVersionSub.setText(getString(R.string.drawer_update_available, availableUpdate.versionName));
-                updateVersionSub.setTextColor(blue);
-            } else {
-                updateVersionSub.setText(getString(R.string.drawer_update_current, BuildConfig.VERSION_NAME));
-                updateVersionSub.setTextColor(textMuted);
-            }
-        }
-        if (btnCheckUpdate != null) {
-            if (checkingUpdate) {
-                btnCheckUpdate.setText(R.string.drawer_update_checking);
-                btnCheckUpdate.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_editbtn));
-                btnCheckUpdate.setTextColor(textMuted);
-                btnCheckUpdate.setEnabled(false);
-            } else if (availableUpdate != null) {
-                btnCheckUpdate.setText(R.string.drawer_update_go);
-                btnCheckUpdate.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_editbtn_ok));
-                btnCheckUpdate.setTextColor(Color.WHITE);
-                btnCheckUpdate.setEnabled(true);
-            } else {
-                btnCheckUpdate.setText(R.string.drawer_update_check);
-                btnCheckUpdate.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_editbtn));
-                btnCheckUpdate.setTextColor(btnGrayText);
-                btnCheckUpdate.setEnabled(true);
-            }
-        }
-    }
-
-    private String currentAccountProxy() {
-        if (store == null) return "";
-        Account cur = store.findById(store.getCurrentId());
-        return (cur != null && cur.proxy != null) ? cur.proxy.trim() : "";
-    }
-
-    private void checkForUpdates(boolean userInitiated) {
-        if (checkingUpdate || isFinishing() || isDestroyed()) return;
-        checkingUpdate = true;
-        refreshUpdateCardUi();
-        final String proxy = currentAccountProxy();
-        downloadExecutor.execute(() -> {
-            try {
-                AppUpdateHelper.ReleaseInfo info = AppUpdateHelper.fetchLatestRelease(proxy);
-                if (store != null) store.setLastUpdateCheckAt(System.currentTimeMillis());
-                boolean newer = AppUpdateHelper.isNewerVersion(info.versionName, BuildConfig.VERSION_NAME);
-                runOnUiThread(() -> {
-                    checkingUpdate = false;
-                    if (isFinishing() || isDestroyed()) return;
-                    if (newer) {
-                        availableUpdate = info;
-                        refreshUpdateCardUi();
-                        String skipped = store != null ? store.getSkippedUpdateTag() : "";
-                        if (userInitiated || !info.tagName.equalsIgnoreCase(skipped)) {
-                            showUpdateDialog(info);
-                        }
-                    } else {
-                        availableUpdate = null;
-                        refreshUpdateCardUi();
-                        if (userInitiated) {
-                            toast(getString(R.string.toast_update_latest, BuildConfig.VERSION_NAME));
-                        }
-                    }
-                });
-            } catch (Exception e) {
-                Log.w("MuseUpdate", "check update failed: " + e.getMessage());
-                runOnUiThread(() -> {
-                    checkingUpdate = false;
-                    refreshUpdateCardUi();
-                    if (userInitiated && !isFinishing() && !isDestroyed()) {
-                        toast(getString(R.string.toast_update_check_failed));
-                    }
-                });
-            }
-        });
-    }
-
-    private void showUpdateDialog(AppUpdateHelper.ReleaseInfo info) {
-        if (info == null || isFinishing() || isDestroyed()) return;
-        if (activeUpdateDialog != null) {
-            try {
-                activeUpdateDialog.dismiss();
-            } catch (Exception ignored) {
-            }
-            activeUpdateDialog = null;
-        }
-        Context tc = themedContext();
-        View content = LayoutInflater.from(tc).inflate(R.layout.dialog_app_update, null);
-        TextView verBadge = content.findViewById(R.id.updateDialogVersion);
-        TextView notesView = content.findViewById(R.id.updateDialogNotes);
-        View notesScroll = content.findViewById(R.id.updateDialogNotesScroll);
-        TextView btnNow = content.findViewById(R.id.btnUpdateNow);
-        TextView btnLater = content.findViewById(R.id.btnUpdateLater);
-        TextView btnSkip = content.findViewById(R.id.btnUpdateSkip);
-
-        verBadge.setText(getString(R.string.update_dialog_version_fmt,
-                BuildConfig.VERSION_NAME, info.versionName));
-        String notes = (info.notes != null && !info.notes.isEmpty())
-                ? info.notes : getString(R.string.update_notes_default);
-        notesView.setText(notes);
-        // 限制更新日志卡片最大高度，确保小屏不溢出
-        notesView.post(() -> {
-            int maxH = dp(210);
-            if (notesScroll.getHeight() > maxH) {
-                ViewGroup.LayoutParams lp = notesScroll.getLayoutParams();
-                lp.height = maxH;
-                notesScroll.setLayoutParams(lp);
-            }
-        });
-
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(content);
-        dialog.setCanceledOnTouchOutside(true);
-
-        btnNow.setOnClickListener(v -> {
-            dialog.dismiss();
-            if (drawerLayout != null && drawerLayout.isDrawerOpen(drawerContent)) {
-                drawerLayout.closeDrawer(drawerContent);
-            }
-            openExternalUrl(info.htmlUrl);
-        });
-        btnLater.setOnClickListener(v -> dialog.dismiss());
-        btnSkip.setOnClickListener(v -> {
-            if (store != null) store.setSkippedUpdateTag(info.tagName);
-            dialog.dismiss();
-        });
-        dialog.setOnDismissListener(d -> {
-            if (activeUpdateDialog == dialog) activeUpdateDialog = null;
-        });
-
-        Window w = dialog.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            WindowManager.LayoutParams lp = w.getAttributes();
-            int screenW = getResources().getDisplayMetrics().widthPixels;
-            lp.width = Math.min(dp(336), Math.max(dp(260), screenW - dp(40)));
-            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
-            lp.dimAmount = 0.48f;
-            w.setAttributes(lp);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        }
-        activeUpdateDialog = dialog;
-        dialog.show();
-    }
-
-    private void openExternalUrl(String url) {
-        if (url == null || url.trim().isEmpty()) return;
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url.trim())));
-        } catch (Exception ignored) {
-        }
-    }
-
     @Override
     public void onBackPressed() {
         if (customFullscreenView != null) {
@@ -2919,6 +2709,7 @@ public class MainActivity extends AppCompatActivity {
             accountList.addView(makeDrawerRow(tc, a));
         }
         accCount.setText(getString(R.string.accounts_count_fmt, store.all().size()));
+        refreshDownloadDirUi();
         emptyState.setVisibility(store.all().isEmpty() ? View.VISIBLE : View.GONE);
         drawerEmpty.setVisibility(!q.isEmpty() && shown == 0 ? View.VISIBLE : View.GONE);
         updateBackToMuseButton();

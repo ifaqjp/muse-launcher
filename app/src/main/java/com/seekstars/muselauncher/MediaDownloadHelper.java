@@ -36,9 +36,7 @@ import java.util.regex.Pattern;
 
 /**
  * WebView 媒体与文件下载辅助：
- * - 图片保存到系统相册（Pictures/Muse）
- * - 视频保存到系统相册（Movies/Muse）
- * - 其他文件保存到公共下载目录（Download/Muse）
+ * 按文件类型和账号存入 MediaStore，或写入用户选定根目录下的账号子目录。
  * 全部通过 Android 10+ MediaStore（IS_PENDING 原子发布）落盘，无需存储权限，相册与文件管理器立即可见。
  */
 public final class MediaDownloadHelper {
@@ -253,6 +251,14 @@ public final class MediaDownloadHelper {
             relPath = "Download/Muse";
         }
         return new Destination(cat, relPath, mime, finalName);
+    }
+
+    static String accountFolder(long accountId) {
+        return "Account-" + accountId;
+    }
+
+    static String accountRelativePath(String basePath, long accountId) {
+        return basePath + "/" + accountFolder(accountId);
     }
 
     public static Category classifyCategory(String mimeType) {
@@ -656,14 +662,14 @@ public final class MediaDownloadHelper {
     }
 
     /**
-     * 优先按用户配置的自定义 SAF 目录创建下载文件；未配置或自定义目录失效时自动落盘到默认 MediaStore 目录。
+     * 自定义目录和默认 MediaStore 路径均使用下载发起账号的子目录。
      */
     public static PendingMedia openPendingDownload(Context ctx, Destination dest,
-                                                   String customTreeUri) throws IOException {
+                                                   String customTreeUri, long accountId) throws IOException {
         boolean customFallback = false;
         if (customTreeUri != null && !customTreeUri.trim().isEmpty()) {
             try {
-                PendingMedia saf = openPendingSaf(ctx, dest, customTreeUri.trim());
+                PendingMedia saf = openPendingSaf(ctx, dest, customTreeUri.trim(), accountId);
                 if (saf != null) return saf;
                 customFallback = true;
             } catch (Exception e) {
@@ -672,40 +678,76 @@ public final class MediaDownloadHelper {
                 customFallback = true;
             }
         }
-        return openPendingMedia(ctx, dest, customFallback);
+        Destination scoped = new Destination(dest.category,
+                accountRelativePath(dest.relativePath, accountId), dest.mimeType, dest.fileName);
+        return openPendingMedia(ctx, scoped, customFallback);
     }
 
     private static PendingMedia openPendingSaf(Context ctx, Destination dest,
-                                               String treeUriStr) throws IOException {
+                                               String treeUriStr, long accountId) throws IOException {
         Uri treeUri = Uri.parse(treeUriStr);
         String treeDocId = DocumentsContract.getTreeDocumentId(treeUri);
         if (treeDocId == null || treeDocId.isEmpty()) return null;
-        Uri parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId);
         ContentResolver resolver = ctx.getContentResolver();
+        Uri accountDocUri = getOrCreateDownloadFolder(resolver, treeUri, treeDocId,
+                accountFolder(accountId));
         Uri createdUri = DocumentsContract.createDocument(
-                resolver, parentDocUri, dest.mimeType, dest.fileName);
+                resolver, accountDocUri, dest.mimeType, dest.fileName);
         if (createdUri == null) return null;
-        OutputStream out = resolver.openOutputStream(createdUri, "w");
-        if (out == null) {
+        OutputStream out;
+        try {
+            out = resolver.openOutputStream(createdUri, "w");
+            if (out == null) throw new IOException("Cannot open download file");
+        } catch (IOException | RuntimeException e) {
             try {
                 DocumentsContract.deleteDocument(resolver, createdUri);
             } catch (Exception ignored) {
             }
-            return null;
+            throw e;
         }
         String actualName = queryDisplayName(resolver, createdUri, dest.fileName);
-        String displayDir = formatTreeUriDisplay(ctx, treeUriStr);
+        String displayDir = accountRelativePath(formatTreeUriDisplay(ctx, treeUriStr), accountId);
         Destination effective = new Destination(dest.category, displayDir, dest.mimeType, actualName);
         String primaryRel = extractPrimaryRelativePath(treeUriStr);
         String scanPath = null;
         if (primaryRel != null) {
             String base = Environment.getExternalStorageDirectory().getAbsolutePath();
-            scanPath = primaryRel.isEmpty()
-                    ? (base + "/" + actualName)
-                    : (base + "/" + primaryRel + "/" + actualName);
+            String parentPath = primaryRel.isEmpty() ? base : base + "/" + primaryRel;
+            scanPath = accountRelativePath(parentPath, accountId) + "/" + actualName;
         }
         return new PendingMedia(ctx.getApplicationContext(), resolver, createdUri, out,
                 effective, true, false, scanPath);
+    }
+
+    private static synchronized Uri getOrCreateDownloadFolder(
+            ContentResolver resolver, Uri treeUri, String treeDocId, String folderName)
+            throws IOException {
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId);
+        String[] columns = {DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE};
+        try (Cursor cursor = resolver.query(children, columns, null, null, null)) {
+            if (cursor == null) throw new IOException("Cannot list download folders");
+            while (cursor.moveToNext()) {
+                if (!folderName.equals(cursor.getString(1))) continue;
+                if (!DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2))) {
+                    throw new IOException("Download folder name already used by a file");
+                }
+                return DocumentsContract.buildDocumentUriUsingTree(treeUri, cursor.getString(0));
+            }
+        }
+        Uri parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId);
+        Uri folder = DocumentsContract.createDocument(resolver, parent,
+                DocumentsContract.Document.MIME_TYPE_DIR, folderName);
+        if (folder == null) throw new IOException("Cannot create account download folder");
+        if (!folderName.equals(queryDisplayName(resolver, folder, null))) {
+            try {
+                DocumentsContract.deleteDocument(resolver, folder);
+            } catch (Exception ignored) {
+            }
+            throw new IOException("Provider did not use the account download folder name");
+        }
+        return folder;
     }
 
     private static String queryDisplayName(ContentResolver resolver, Uri uri, String fallback) {
@@ -729,22 +771,18 @@ public final class MediaDownloadHelper {
                                                  boolean customDirFallback) throws IOException {
         ContentResolver resolver = ctx.getContentResolver();
         Uri collection;
-        String relPath;
         if (dest.category == Category.IMAGE) {
             collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-            relPath = Environment.DIRECTORY_PICTURES + "/Muse";
         } else if (dest.category == Category.VIDEO) {
             collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-            relPath = Environment.DIRECTORY_MOVIES + "/Muse";
         } else {
             collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-            relPath = Environment.DIRECTORY_DOWNLOADS + "/Muse";
         }
 
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, dest.fileName);
         values.put(MediaStore.MediaColumns.MIME_TYPE, dest.mimeType);
-        values.put(MediaStore.MediaColumns.RELATIVE_PATH, relPath);
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, dest.relativePath);
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);
 
         Uri itemUri = resolver.insert(collection, values);
@@ -776,21 +814,8 @@ public final class MediaDownloadHelper {
             String mimeType,
             CookieManager cookieManager,
             String proxyUrl,
-            String customTreeUri) throws IOException {
-        return downloadHttpToMediaStore(ctx, urlStr, userAgent, referer, contentDisposition,
-                mimeType, cookieManager, proxyUrl, customTreeUri, null);
-    }
-
-    public static SavedMedia downloadHttpToMediaStore(
-            Context ctx,
-            String urlStr,
-            String userAgent,
-            String referer,
-            String contentDisposition,
-            String mimeType,
-            CookieManager cookieManager,
-            String proxyUrl,
             String customTreeUri,
+            long accountId,
             DownloadProgressListener listener) throws IOException {
         if (listener != null && listener.isCancelled()) {
             throw new DownloadCancelledException();
@@ -871,7 +896,7 @@ public final class MediaDownloadHelper {
             String mergedCd = (respCd != null && !respCd.isEmpty()) ? respCd : contentDisposition;
             String mergedMime = (respCt != null && !isGenericMime(cleanMime(respCt))) ? respCt : mimeType;
             Destination dest = resolveDestination(currentUrl, mergedCd, mergedMime, null);
-            pending = openPendingDownload(ctx, dest, customTreeUri);
+            pending = openPendingDownload(ctx, dest, customTreeUri, accountId);
 
             byte[] buf = new byte[65536];
             long total = 0;
